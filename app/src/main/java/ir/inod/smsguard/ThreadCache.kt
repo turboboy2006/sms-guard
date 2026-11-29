@@ -58,6 +58,9 @@ object ThreadCache {
 
     private const val FILE_NAME = "inbox-cache.tsv"
     private const val MAGIC = "SMSCACHE1"
+    /** وضعیت «این کش از یک اسکن کامل آمده» بیرون از فایل کش نگه داشته می‌شود. */
+    private const val STATE_PREFS = "sms_cache_state"
+    private const val KEY_COMPLETE = "complete"
     /**
      * Conversation summaries, not full messages.  Four thousand was enough
      * for a typical inbox but silently hid old conversations after a cold
@@ -111,6 +114,7 @@ object ThreadCache {
             memoryNewestId = threads.firstOrNull()?.messageId ?: -1L
             persist(context, threads)
         }
+        setComplete(context, true)
     }
 
     /**
@@ -121,10 +125,16 @@ object ThreadCache {
      * `write` at the call site loses whichever update landed in between — which
      * shows up as a message that quietly is not in the inbox until the next
      * provider pass. This closes that window.
+     *
+     * An empty cache is left alone: patching one row into it would produce a
+     * cache whose newest message matches the provider, and the next launch
+     * would take that single row for the whole inbox. That is exactly how the
+     * list once shrank to the one conversation a notification had opened.
      */
     fun update(context: Context, transform: (List<CachedThread>) -> List<CachedThread>) {
         synchronized(lock) {
             val current = readLocked(context)
+            if (current.isEmpty()) return
             val next = transform(current)
             memory = next
             memoryNewestId = next.firstOrNull()?.messageId ?: -1L
@@ -137,7 +147,25 @@ object ThreadCache {
             memory = null
             memoryNewestId = -1L
         }
+        setComplete(context, false)
         runCatching { file(context).delete() }
+    }
+
+    /**
+     * Whether the cache on disk came from a full provider scan.
+     *
+     * "Newest row matches" is only evidence of freshness if the cache actually
+     * holds the whole inbox; after a clear (or a partial write) it does not,
+     * and returning the cached rows would hide every other conversation.
+     */
+    fun isComplete(context: Context): Boolean =
+        context.applicationContext
+            .getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_COMPLETE, false)
+
+    private fun setComplete(context: Context, value: Boolean) {
+        context.applicationContext.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_COMPLETE, value).apply()
     }
 
     fun size(context: Context): Int = read(context).size
@@ -182,6 +210,7 @@ object ThreadCache {
             memoryNewestId = complete.firstOrNull()?.messageId ?: -1L
             persist(context, complete)
         }
+        setComplete(context, true)
     }
 
     private fun file(context: Context) = File(context.applicationContext.filesDir, FILE_NAME)

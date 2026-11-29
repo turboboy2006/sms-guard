@@ -83,7 +83,12 @@ class SmsRepository(private val context: Context) {
 
                 // The newest row decides for the whole pass: if the cache
                 // already knows it, nothing above it in the list can be new.
-                val cacheCurrent = c.moveToFirst() && useCache && ThreadCache.newestMessageId(context) == c.getLong(iId)
+                // That is only sound when the cache came from a full scan —
+                // a cache holding one patched row would otherwise be returned
+                // as the whole inbox.
+                val cacheCurrent = c.moveToFirst() && useCache &&
+                    ThreadCache.isComplete(context) &&
+                    ThreadCache.newestMessageId(context) == c.getLong(iId)
                 /* اگر جدیدترین پیام provider همان چیزی است که کش می‌شناسد،
                    اسکن ۲۰ هزار ردیف بعدی هیچ اطلاعات تازه‌ای ندارد و فقط
                    شروع اپ را ۱ تا ۵ ثانیه عقب می‌اندازد. */

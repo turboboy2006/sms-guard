@@ -263,7 +263,7 @@ class MainActivity : BaseActivity() {
         // The stored inbox is on screen before the provider is even queried —
         // but it is read off the main thread, because at this point the cache
         // file can be at its largest.
-        val preview = ThreadCache.readPreview(this)
+        val preview = if (ThreadCache.isComplete(this)) ThreadCache.readPreview(this) else emptyList()
         if (preview.isNotEmpty()) {
             val categoryStore = CategoryStore(this)
             val active = categoryStore.active().mapTo(HashSet()) { it.id }
@@ -585,6 +585,9 @@ class MainActivity : BaseActivity() {
      */
     private fun loadCachedThreads() {
         if (loadedFromCache) return
+        /* کشی که از یک اسکن کامل نیامده (مثلاً فقط یک ردیف وصله‌شده) نباید
+           به‌عنوان کل صندوق نشان داده شود. */
+        if (!ThreadCache.isComplete(this)) return
         worker.execute {
             val cached = try {
                 repo.cachedThreads()
@@ -628,6 +631,7 @@ class MainActivity : BaseActivity() {
     /** The receiver patches this snapshot before notifying the open inbox. */
     private fun refreshFromCache() {
         if (!::adapter.isInitialized) return
+        if (!ThreadCache.isComplete(this)) return
         val recent = ThreadCache.readPreview(this, 80)
         if (recent.isEmpty()) return
         val active = CategoryStore(this).active().mapTo(HashSet()) { it.id }
