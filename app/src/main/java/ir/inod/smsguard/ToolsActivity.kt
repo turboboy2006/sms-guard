@@ -228,7 +228,7 @@ class ToolsActivity : BaseActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.update_available, info.version.removePrefix("v")))
             .setMessage(R.string.update_download_question)
-            .setNegativeButton(R.string.later) { _, _ -> UpdateChecker.postpone(this) }
+            .setNegativeButton(R.string.later) { _, _ -> UpdateChecker.decline(this, info.version) }
             .setPositiveButton(R.string.update_download) { _, _ -> download(info) }
             .show()
     }
@@ -266,21 +266,17 @@ class ToolsActivity : BaseActivity() {
     }
 
     companion object {
-        /** وقتی اپ باز است، حداکثر یک بار در روز نسخهٔ جدید را چک می‌کند. */
+        /**
+         * پرسش به‌روزرسانی، هرگز روی مسیر لود شدن پیام‌ها.
+         *
+         * فقط یک بررسی پس‌زمینه (حداکثر یک‌بار در ۲۴ ساعت) شروع می‌شود؛ اگر
+         * نسخهٔ جدید بود و کاربر آن را رد نکرده بود، همان لحظه پرسیده
+         * می‌شود. این تابع خودش هیچ کاری روی رشتهٔ UI انجام نمی‌دهد.
+         */
         fun maybePromptUpdate(activity: android.app.Activity) {
+            if (activity.isFinishing || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed)) return
             UpdateChecker.checkInBackground(activity, force = false, onNewer = { info ->
-                if (activity.isFinishing || activity.isDestroyed) return@checkInBackground
-                MaterialAlertDialogBuilder(activity)
-                    .setTitle(activity.getString(R.string.update_available, info.version.removePrefix("v")))
-                    .setMessage(R.string.update_download_question)
-                    .setNegativeButton(R.string.later) { _, _ -> UpdateChecker.postpone(activity) }
-                    .setPositiveButton(R.string.update_now) { _, _ ->
-                        activity.applicationContext.startActivity(
-                            Intent(activity, ToolsActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }
-                    .show()
+                UpdatePrompt.show(activity, info)
             })
         }
     }

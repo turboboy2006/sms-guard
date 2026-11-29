@@ -15,7 +15,8 @@ import org.json.JSONObject
  *
  * قواعد رفتار (طبق خواستهٔ محصول):
  *  - حداکثر یک بررسی در ۲۴ ساعت، در رشتهٔ پس‌زمینه؛ هرگز روی مسیر شروع اپ نمی‌ماند.
- *  - اگر کاربر «بعداً» بزند: ۳ روز سکوت؛ اگر باز «بعداً» بزند: ۷ روز سکوت.
+ *  - نسخهٔ جدید یک‌بار پرسیده می‌شود. «بعداً» → ۳ روز سکوت و یک پرسش دیگر؛
+ *    «بعداً»ی دوم → آن نسخه دیگر هرگز پرسیده نمی‌شود.
  *  - تا وقتی نسخهٔ جدید نصب نشود، دکمهٔ سبز «به‌روزرسانی فوری» در ابزارها می‌ماند.
  */
 object UpdateChecker {
@@ -24,9 +25,12 @@ object UpdateChecker {
     private const val PREFS = "update_state"
     private const val KEY_LAST_CHECK = "last_check"
     private const val KEY_SNOOZE_UNTIL = "snooze_until"
-    private const val KEY_POSTPONES = "postpones"
+    private const val KEY_DECLINED = "declined_version"
+    private const val KEY_DECLINE_COUNT = "decline_count"
+    private const val KEY_MUTED = "muted_version"
     private const val KEY_LATEST = "latest_version"
     private const val KEY_URL = "latest_url"
+    private const val RETRY_DELAY_MS = 3L * 24 * 60 * 60 * 1000
 
     private val worker = Executors.newSingleThreadExecutor { r ->
         Thread(r, "update-check").apply { isDaemon = true }
@@ -116,8 +120,11 @@ object UpdateChecker {
                 .putString(KEY_URL, info.url)
                 .apply()
             val newer = isNewer(info.version, currentVersion(app))
-            val snoozed = now < p.getLong(KEY_SNOOZE_UNTIL, 0L)
-            if (newer && !snoozed && onNewer != null) post(app) { onNewer(info) } else post(app, onDone)
+            if (newer && shouldPrompt(app, info.version) && onNewer != null) {
+                post(app) { onNewer(info) }
+            } else {
+                post(app, onDone)
+            }
         }
     }
 
@@ -126,19 +133,42 @@ object UpdateChecker {
         android.os.Handler(context.mainLooper).post(block)
     }
 
-    /** «بعداً» → ۳ روز، و اگر دوباره «بعداً» بزند → ۷ روز. */
-    fun postpone(context: Context) {
+    /**
+     * آیا همین حالا باید پرسیده شود؟
+     *
+     * یک نسخهٔ رد‌شده فقط یک‌بار دیگر (پس از سه روز) پرسیده می‌شود؛ رد دوم
+     * یعنی آن نسخه تا ابد ساکت است و فقط دکمهٔ ابزارها می‌ماند.
+     */
+    fun shouldPrompt(context: Context, version: String): Boolean {
         val p = prefs(context)
-        val count = p.getInt(KEY_POSTPONES, 0) + 1
-        val days = if (count <= 1) 3 else 7
-        p.edit()
-            .putInt(KEY_POSTPONES, count)
-            .putLong(KEY_SNOOZE_UNTIL, System.currentTimeMillis() + days * 24L * 60 * 60 * 1000)
-            .apply()
+        if (p.getString(KEY_MUTED, null) == version) return false
+        return System.currentTimeMillis() >= p.getLong(KEY_SNOOZE_UNTIL, 0L)
     }
 
+    /** «بعداً»: ۳ روز سکوت، و رد دوم همان نسخه را برای همیشه خاموش می‌کند. */
+    fun decline(context: Context, version: String) {
+        val p = prefs(context)
+        val count = if (p.getString(KEY_DECLINED, null) == version) {
+            p.getInt(KEY_DECLINE_COUNT, 0) + 1
+        } else {
+            1
+        }
+        val editor = p.edit()
+            .putString(KEY_DECLINED, version)
+            .putInt(KEY_DECLINE_COUNT, count)
+        if (count >= 2) {
+            editor.putString(KEY_MUTED, version).remove(KEY_SNOOZE_UNTIL)
+        } else {
+            editor.putLong(KEY_SNOOZE_UNTIL, System.currentTimeMillis() + RETRY_DELAY_MS)
+        }
+        editor.apply()
+    }
+
+    /** بررسی دستی از ابزارها: همهٔ «سکوت»ها پاک می‌شوند. */
     fun resetPostpone(context: Context) {
-        prefs(context).edit().remove(KEY_POSTPONES).remove(KEY_SNOOZE_UNTIL).apply()
+        prefs(context).edit()
+            .remove(KEY_DECLINED).remove(KEY_DECLINE_COUNT)
+            .remove(KEY_MUTED).remove(KEY_SNOOZE_UNTIL).apply()
     }
 
     /** دانلود APK و اجرای نصب. فقط از یک Activity زنده صدا زده می‌شود. */

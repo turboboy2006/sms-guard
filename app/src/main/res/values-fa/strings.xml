@@ -463,6 +463,8 @@
     <string name="update_check">بررسی به‌روزرسانی</string>
     <string name="update_checking">در حال بررسی…</string>
     <string name="update_download">الان دانلود می‌کنم</string>
+    <string name="update_downloading_title">دانلود به‌روزرسانی</string>
+    <string name="update_downloading">لطفاً صبر کنید…</string>
     <string name="update_download_question">نسخهٔ جدید آمده است. الان دانلود و نصب شود؟</string>
     <string name="update_now">به‌روزرسانی</string>
     <string name="update_now_instant">به‌روزرسانی فوری → v%1$s</string>

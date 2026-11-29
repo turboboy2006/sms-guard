@@ -201,7 +201,6 @@ class MainActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ToolsActivity.maybePromptUpdate(this)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
@@ -226,6 +225,12 @@ class MainActivity : BaseActivity() {
         })
         binding.fabScrollTop.setOnClickListener { binding.recyclerThreads.smoothScrollToPosition(0) }
         attachSwipeActions()
+
+        /* اول فهرست، بعد بقیهٔ چیدمان.
+           ساخت چیپ‌های دسته و خواندن تنظیمات ظاهر چند ده میلی‌ثانیه وقت
+           می‌گیرد و اگر پیش از رنگ‌آمیزی ردیف‌ها انجام شود، همان تأخیری است
+           که کاربر در باز شدن پیام‌ها می‌بیند. */
+        paintCachedPreview()
 
         setUpFilterChips()
         applyAppearance()
@@ -260,24 +265,51 @@ class MainActivity : BaseActivity() {
             }
         }
 
-        // The stored inbox is on screen before the provider is even queried —
-        // but it is read off the main thread, because at this point the cache
-        // file can be at its largest.
-        val preview = if (ThreadCache.isComplete(this)) ThreadCache.readPreview(this) else emptyList()
-        if (preview.isNotEmpty()) {
-            val categoryStore = CategoryStore(this)
-            val active = categoryStore.active().mapTo(HashSet()) { it.id }
-            allThreads = preview.map { cached -> cached.toSummary().let { row ->
-                if (row.categoryId in active) row else row.copy(categoryId =
-                    categoryStore.disabledDestination(row.categoryId)?.takeIf { it in active } ?: Cat.OTHER)
-            } }
-            applyFilter()
-        }
         loadCachedThreads()
-        if (preview.size < 10) loadRecentPreview()
+        if (previewRows < 10) loadRecentPreview()
         // Request the default-SMS role before sensitive SMS permissions. This
         // ordering matters for modern Android's restricted-setting checks.
         if (isDefaultSmsApp()) ensurePermissions() else refreshBanner()
+        scheduleUpdatePrompt()
+    }
+
+    /**
+     * ردیف‌های ذخیره‌شده، پیش از هر کوئری و پیش از بقیهٔ چیدمان.
+     *
+     * این کار روی رشتهٔ UI فقط یک فایل کوچک را می‌خواند (۶۰ ردیف اول کش) و
+     * همان چیزی است که «باز شدن فوری» را می‌سازد؛ بقیهٔ کارهای صفحه بعد از
+     * رنگ‌آمیزی انجام می‌شوند.
+     */
+    private var previewRows = 0
+    private fun paintCachedPreview() {
+        val preview = ThreadCache.readPreview(this)
+        previewRows = preview.size
+        if (preview.isEmpty()) return
+        val categoryStore = CategoryStore(this)
+        val active = categoryStore.active().mapTo(HashSet()) { it.id }
+        allThreads = preview.map { cached -> cached.toSummary().let { row ->
+            if (row.categoryId in active) row else row.copy(categoryId =
+                categoryStore.disabledDestination(row.categoryId)?.takeIf { it in active } ?: Cat.OTHER)
+        } }
+        if (::adapter.isInitialized) adapter.submit(allThreads.sortedByDescending { it.date })
+        showSkeleton(false)
+        applyFilter()
+    }
+
+    /**
+     * بررسی به‌روزرسانی، بعد از اولین فریم فهرست.
+     *
+     * این یک تصمیم صریح است: کاربر خواسته هیچ کاری، حتی یک پرسش به‌روزرسانی،
+     * در مسیر باز شدن پیام‌ها نباشد. بررسی روی رشتهٔ پس‌زمینه است و پرسش هم
+     * وقتی می‌رسد که فهرست مدتی است روی صفحه نشسته باشد.
+     */
+    private var updatePromptScheduled = false
+    private fun scheduleUpdatePrompt() {
+        if (updatePromptScheduled) return
+        updatePromptScheduled = true
+        binding.recyclerThreads.postDelayed({
+            if (!isFinishing && !isDestroyed) ToolsActivity.maybePromptUpdate(this)
+        }, 1500)
     }
 
     /**
@@ -585,9 +617,6 @@ class MainActivity : BaseActivity() {
      */
     private fun loadCachedThreads() {
         if (loadedFromCache) return
-        /* کشی که از یک اسکن کامل نیامده (مثلاً فقط یک ردیف وصله‌شده) نباید
-           به‌عنوان کل صندوق نشان داده شود. */
-        if (!ThreadCache.isComplete(this)) return
         worker.execute {
             val cached = try {
                 repo.cachedThreads()
@@ -631,7 +660,6 @@ class MainActivity : BaseActivity() {
     /** The receiver patches this snapshot before notifying the open inbox. */
     private fun refreshFromCache() {
         if (!::adapter.isInitialized) return
-        if (!ThreadCache.isComplete(this)) return
         val recent = ThreadCache.readPreview(this, 80)
         if (recent.isEmpty()) return
         val active = CategoryStore(this).active().mapTo(HashSet()) { it.id }

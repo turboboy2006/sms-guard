@@ -487,6 +487,8 @@
     <string name="update_check">Check for updates</string>
     <string name="update_checking">Checking…</string>
     <string name="update_download">Download now</string>
+    <string name="update_downloading_title">Downloading update</string>
+    <string name="update_downloading">Please wait…</string>
     <string name="update_download_question">A new version is available. Download and install it now?</string>
     <string name="update_now">Update now</string>
     <string name="update_now_instant">Update now → v%1$s</string>
