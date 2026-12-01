@@ -13,6 +13,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import android.provider.Telephony
 import android.view.View
@@ -288,6 +290,7 @@ class MainActivity : BaseActivity() {
     private fun paintCachedPreview() {
         val preview = ThreadCache.readPreview(this)
         previewRows = preview.size
+        startLog("cache preview: ${preview.size} rows")
         if (preview.isEmpty()) return
         val categoryStore = CategoryStore(this)
         val active = categoryStore.active().mapTo(HashSet()) { it.id }
@@ -298,6 +301,18 @@ class MainActivity : BaseActivity() {
         if (::adapter.isInitialized) adapter.submit(allThreads.sortedByDescending { it.date })
         showSkeleton(false)
         applyFilter()
+        startLog("preview painted: ${allThreads.size} rows")
+    }
+
+    /**
+     * یک خط لاگ برای زمان شروع، تا «تأخیر یک ثانیه‌ای» قابل اندازه‌گیری باشد.
+     * خروجی با `adb logcat -s SmsGuardStart` دیده می‌شود.
+     */
+    private fun startLog(message: String) {
+        android.util.Log.i(
+            "SmsGuardStart",
+            "$message at +${SystemClock.uptimeMillis() - Process.getStartUptimeMillis()}ms"
+        )
     }
 
     /**
@@ -733,6 +748,7 @@ class MainActivity : BaseActivity() {
                 initialLoadDone = true
                 showSkeleton(false)
                 applyFilter()
+                startLog("provider scan finished: ${allThreads.size} rows")
                 /* شروع برنامه همیشه «همه» و از بالای فهرست است؛ جای اسکرول
                    فقط داخل خودِ نشست حفظ می‌شود. */
                 if (!initialScrollDone) {
