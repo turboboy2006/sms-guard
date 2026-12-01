@@ -74,14 +74,19 @@ object ThreadCache {
     private const val SEP = "\u001F"
 
     private val lock = Any()
-    private var memory: List<CachedThread>? = null
-    private var memoryNewestId: Long = -1L
+    @Volatile private var memory: List<CachedThread>? = null
+    @Volatile private var memoryNewestId: Long = -1L
 
     fun read(context: Context): List<CachedThread> = synchronized(lock) { readLocked(context) }
 
     /** Tiny first-screen snapshot; never parses the entire mailbox on the UI thread. */
     fun readPreview(context: Context, limit: Int = 60): List<CachedThread> {
-        synchronized(lock) { memory?.let { return it.take(limit) } }
+        /* بدون گرفتن قفل: بازدسته‌بندی در پس‌زمینه ممکن است همین حالا در حال
+           نوشتن کل کش باشد و اگر صفحهٔ اول منتظر آن قفل بماند، همان تأخیر یک
+           ثانیه‌ای شروع برنامه را می‌سازد. نوشتن روی فایل موقت و سپس
+           نام‌گذاری دوباره است، پس خواندنِ بدون قفل همیشه یک فایل سالم
+           می‌بیند. */
+        memory?.let { return it.take(limit) }
         return runCatching {
             file(context).bufferedReader().use { reader ->
                 parse(reader.lineSequence().take(limit + 1).joinToString("\n"))
@@ -103,9 +108,9 @@ object ThreadCache {
      * row to decide whether a full re-classification is needed at all.
      */
     fun newestMessageId(context: Context): Long {
-        synchronized(lock) { if (memory != null) return memoryNewestId }
+        if (memory != null) return memoryNewestId
         read(context)
-        return synchronized(lock) { memoryNewestId }
+        return memoryNewestId
     }
 
     fun write(context: Context, threads: List<CachedThread>) {

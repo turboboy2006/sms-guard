@@ -82,6 +82,10 @@ class MainActivity : BaseActivity() {
     private var loadedFromCache = false
     private var syncRunning = false
     private var syncPending = false
+    /** اولین نتیجهٔ اسکن صندوق رسیده است؛ تا آن موقع «پیامی نیست» نمایش داده نمی‌شود. */
+    private var initialLoadDone = false
+    /** جای اسکرول فقط یک‌بار در شروع برنامه صفر می‌شود، نه در هر تازه‌سازی. */
+    private var initialScrollDone = false
     private var categorySignature = ""
     private var trashCleanupDone = false
     private val roleHelpPrefs by lazy { getSharedPreferences("sms_role_help", MODE_PRIVATE) }
@@ -706,6 +710,7 @@ class MainActivity : BaseActivity() {
                     main.post {
                         if (isFinishing || isDestroyed || partial.isEmpty()) return@post
                         allThreads = partial
+                        initialLoadDone = true
                         showSkeleton(false)
                         applyFilter()
                     }
@@ -725,8 +730,15 @@ class MainActivity : BaseActivity() {
                     allThreads = byId.values.sortedByDescending { it.date }
                 }
                 cleanExpiredTrash(allThreads)
+                initialLoadDone = true
                 showSkeleton(false)
                 applyFilter()
+                /* شروع برنامه همیشه «همه» و از بالای فهرست است؛ جای اسکرول
+                   فقط داخل خودِ نشست حفظ می‌شود. */
+                if (!initialScrollDone) {
+                    initialScrollDone = true
+                    binding.recyclerThreads.scrollToPosition(0)
+                }
                 if (BuildConfig.DEBUG) {
                     android.util.Log.d("SmsGuard", "inbox sync finished in ${elapsed}ms")
                 }
@@ -1254,7 +1266,10 @@ class MainActivity : BaseActivity() {
             )
             binding.textEmpty.setOnClickListener(null)
         }
-        binding.textEmpty.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+        val loading = filtered.isEmpty() && !initialLoadDone
+        binding.textEmpty.visibility =
+            if (filtered.isEmpty() && !loading) View.VISIBLE else View.GONE
+        if (loading) showSkeleton(binding.skeleton.visibility == View.VISIBLE || allThreads.isEmpty())
 
         // The category strip belongs to the message list; the Contacts
         // destination answers a different question.

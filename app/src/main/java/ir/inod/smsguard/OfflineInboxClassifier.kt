@@ -135,7 +135,17 @@ object OfflineInboxClassifier {
 
         commit(store, fresh)
         Classifier.invalidateCaches()
-        ThreadCache.clear(context)
+        /* دسته‌ها در خودِ کشِ صندوق به‌روز می‌شوند، پاک نمی‌شود.
+           قبلاً اینجا ThreadCache پاک می‌شد و هر بار که کاربر برنامه را
+           باز می‌کرد — تا وقتی پاس کامل نشده بود — فهرست یک ثانیه خالی
+           می‌ماند تا اسکن کامل از provider تمام شود. */
+        ThreadCache.update(context) { rows ->
+            rows.map { row ->
+                val category = fresh[row.messageId]
+                if (category != null && category != row.categoryId) row.copy(categoryId = category)
+                else row
+            }
+        }
         MessageBus.notifyChanged()
         val spam = fresh.values.count { it == Cat.SPAM }
         return if (reachedEnd) {
